@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { FOUNDATION, PLATFORMS, TOP_FRAME, ELEVATOR } from '@/config/equipmentParams';
 import { outerRadiusAtHeight } from '@/geometry/furnaceProfile';
@@ -212,8 +212,8 @@ export function SteelStructure() {
           colParts.push(box(0.14, 0.5, colW * 1.08, x + sx * (colW / 2 + 0.03), yy, z));
           colParts.push(box(colW * 1.08, 0.5, 0.14, x, yy + 1.8, z + sz * (colW / 2 + 0.03)));
         }
-        // steel base plate seated on the concrete pedestal
-        colHardware.push(box(colW + 0.78, 0.16, colW + 0.78, x, pedTop + 0.08, z));
+        // steel base plate seated on the concrete pedestal (+3mm clearance avoids coplanar Z-fighting)
+        colHardware.push(box(colW + 0.78, 0.16, colW + 0.78, x, pedTop + 0.083, z));
         // gusset ribs on the base plate
         for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as [number, number][]) {
           const gx = x + ux * (colW / 2 + 0.16);
@@ -488,10 +488,10 @@ export function SteelStructure() {
         ch.translate(TOWER_X, y - 0.16, zc + dz);
         stairsSteelParts.push(ch);
       }
-      // side rails along Z at both landing edges (the +X edge is left open at platform level for the gangway)
+      // side rails along Z at both landing edges (offset +25mm outside deck edge to prevent coplanar shimmer)
       for (const sxx of [-1, 1]) {
         if (sxx === 1 && openPlusX) continue;
-        const rx = TOWER_X + sxx * (LAND_HX - 0.03);
+        const rx = TOWER_X + sxx * (LAND_HX + 0.025);
         for (const hh of [1.08, 0.58]) {
           stairsRailParts.push(rod([rx, y + hh, zc - LAND_HZ + 0.03], [rx, y + hh, zc + LAND_HZ - 0.03], hh > 1 ? 0.045 : 0.036, 6));
         }
@@ -500,12 +500,12 @@ export function SteelStructure() {
         }
       }
       // closed rail at the end that has no flight attached
-      const freeZ = zc < STAIR_Z ? zc - LAND_HZ + 0.03 : zc + LAND_HZ - 0.03;
+      const freeZ = zc < STAIR_Z ? zc - LAND_HZ - 0.025 : zc + LAND_HZ + 0.025;
       for (const hh of [1.08, 0.58]) {
-        stairsRailParts.push(rod([TOWER_X - LAND_HX + 0.03, y + hh, freeZ], [TOWER_X + LAND_HX - 0.03, y + hh, freeZ], hh > 1 ? 0.045 : 0.036, 6));
+        stairsRailParts.push(rod([TOWER_X - LAND_HX - 0.02, y + hh, freeZ], [TOWER_X + LAND_HX + 0.02, y + hh, freeZ], hh > 1 ? 0.045 : 0.036, 6));
       }
       for (const sxx of [-1, 1]) {
-        stairsRailParts.push(rod([TOWER_X + sxx * (LAND_HX - 0.03), y, freeZ], [TOWER_X + sxx * (LAND_HX - 0.03), y + 1.08, freeZ], 0.036, 6));
+        stairsRailParts.push(rod([TOWER_X + sxx * (LAND_HX + 0.025), y, freeZ], [TOWER_X + sxx * (LAND_HX + 0.025), y + 1.08, freeZ], 0.036, 6));
       }
     };
 
@@ -529,16 +529,16 @@ export function SteelStructure() {
         const zc = zA + dz * ((i + 0.5) / n);
         stairsDeckParts.push(box(2 * FLIGHT_HALF - 0.04, 0.05, run + 0.025, TOWER_X, top - 0.025, zc));
       }
-      // two channel stringers rotated into the stair slope
+      // two channel stringers rotated into the stair slope (clear of 0.48m tread sides)
       for (const sxx of [-1, 1]) {
         const ch = createChannelGeometry(len + 0.12, 0.26, 0.085, 0.016, 'z');
         ch.rotateX(-phi);
-        ch.translate(TOWER_X + sxx * 0.48, (yA + yB) / 2 - 0.1, (zA + zB) / 2);
+        ch.translate(TOWER_X + sxx * 0.535, (yA + yB) / 2 - 0.1, (zA + zB) / 2);
         stairsSteelParts.push(ch);
       }
       // continuous handrails + posts on both sides of every flight
       for (const sxx of [-1, 1]) {
-        const rx = TOWER_X + sxx * (FLIGHT_HALF + 0.02);
+        const rx = TOWER_X + sxx * (FLIGHT_HALF + 0.065);
         for (const [hh, rr] of [[1.05, 0.046], [0.58, 0.036]] as [number, number][]) {
           stairsRailParts.push(rod([rx, yA + hh, zA], [rx, yB + hh, zB], rr, 6));
         }
@@ -554,10 +554,10 @@ export function SteelStructure() {
 
     // four continuous corner posts of the stair tower, grounded at y = 0
     const postTop = 66.59 + 1.12;
-    for (const px of [TOWER_X - 0.55, TOWER_X + 0.55]) {
-      for (const pz of [Z_INNER + LAND_HZ - 0.03, Z_OUTER - LAND_HZ + 0.03]) {
+    for (const px of [TOWER_X - 0.69, TOWER_X + 0.69]) {
+      for (const pz of [Z_INNER + LAND_HZ + 0.05, Z_OUTER - LAND_HZ - 0.05]) {
         stairsSteelParts.push(box(0.16, postTop, 0.16, px, postTop / 2, pz));
-        stairsSteelParts.push(box(0.42, 0.06, 0.42, px, 0.03, pz));
+        stairsSteelParts.push(box(0.42, 0.06, 0.42, px, 0.033, pz));
       }
     }
 
@@ -566,16 +566,16 @@ export function SteelStructure() {
     for (const p of ALL_PLATFORMS) {
       const topY = p.y + p.deck / 2;
       const xEdge = -Math.sqrt(Math.max(0.01, p.rOuter * p.rOuter - STAIR_Z * STAIR_Z));
-      const xStart = TOWER_X + LAND_HX;
-      const xEnd = xEdge + 0.012;
+      const xStart = TOWER_X + LAND_HX + 0.004;
+      const xEnd = xEdge - 0.004;
       const len = xEnd - xStart;
       if (len < 0.12) continue;
       gangwaySemantics.push({ platformId: p.id, topY, fromX: xStart, toX: xEnd, z: STAIR_Z });
-      stairsDeckParts.push(box(len, 0.08, 1.0, (xStart + xEnd) / 2, topY - 0.04, STAIR_Z));
+      stairsDeckParts.push(box(len, 0.08, 0.96, (xStart + xEnd) / 2, topY - 0.04, STAIR_Z));
       for (const sz of [-1, 1]) {
-        // two H-section stringers carry the walkway between tower post and ring deck
-        stairsSteelParts.push(hBeam([xStart - 0.02, topY - 0.24, STAIR_Z + sz * 0.49], [xEnd + 0.02, topY - 0.24, STAIR_Z + sz * 0.49], 0.3, 0.16, 0.032, 0.02));
-        const rz = STAIR_Z + sz * 0.5;
+        // two H-section stringers carry the walkway clear outside the 0.96m deck width
+        stairsSteelParts.push(hBeam([xStart - 0.02, topY - 0.24, STAIR_Z + sz * 0.565], [xEnd + 0.02, topY - 0.24, STAIR_Z + sz * 0.565], 0.3, 0.15, 0.032, 0.02));
+        const rz = STAIR_Z + sz * 0.54;
         for (const [hh, rr] of [[1.08, 0.046], [0.58, 0.036]] as [number, number][]) {
           stairsRailParts.push(rod([xStart, topY + hh, rz], [xEnd, topY + hh, rz], rr, 6));
         }

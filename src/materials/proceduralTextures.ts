@@ -11,7 +11,9 @@ export type ProceduralTextureKind =
   | 'rubber'
   | 'copper'
   | 'iron'
-  | 'belt';
+  | 'belt'
+  | 'ore'
+  | 'coke';
 
 const cache = new Map<ProceduralTextureKind, THREE.CanvasTexture>();
 
@@ -291,6 +293,59 @@ function paint(kind: ProceduralTextureKind, size: number): HTMLCanvasElement {
         ctx.lineTo(size, y + 48);
         ctx.stroke();
       }
+      break;
+    }
+    case 'ore': {
+      // 烧结矿与球团矿混合颗粒层：赤褐/铁红基底 + 密集棱角烧结块与球团矿颗粒
+      ctx.fillStyle = '#3d1c14';
+      ctx.fillRect(0, 0, size, size);
+      const palette = ['#6e3324', '#863f2c', '#58281d', '#9b4b34', '#75392b'];
+      for (let i = 0; i < 620; i += 1) {
+        const cx = random() * size;
+        const cy = random() * size;
+        const r = 4 + random() * 11;
+        ctx.fillStyle = jitterColor(palette[Math.floor(random() * palette.length)], 10, random);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,195,160,0.16)';
+        ctx.beginPath();
+        ctx.arc(cx - r * 0.28, cy - r * 0.28, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(20,8,5,0.45)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      speckle(ctx, size, 1200, random, 0.14, 0.28);
+      break;
+    }
+    case 'coke': {
+      // 冶金焦炭块层：深炭黑孔隙基底 + 多面棱角灰黑焦块与气孔
+      ctx.fillStyle = '#121518';
+      ctx.fillRect(0, 0, size, size);
+      const palette = ['#262b31', '#323840', '#1d2126', '#3d444d'];
+      for (let i = 0; i < 460; i += 1) {
+        const cx = random() * size;
+        const cy = random() * size;
+        const r = 6 + random() * 13;
+        const sides = 5 + Math.floor(random() * 3);
+        ctx.fillStyle = jitterColor(palette[Math.floor(random() * palette.length)], 7, random);
+        ctx.beginPath();
+        for (let s = 0; s < sides; s += 1) {
+          const ang = (s / sides) * Math.PI * 2 + random() * 0.35;
+          const rad = r * (0.72 + random() * 0.38);
+          const px = cx + Math.cos(ang) * rad;
+          const py = cy + Math.sin(ang) * rad;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(6,8,10,0.65)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      speckle(ctx, size, 1400, random, 0.12, 0.35);
       break;
     }
     default:

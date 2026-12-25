@@ -60,6 +60,8 @@ export interface ViewState {
   validationOpen: boolean;
   /** 透明模式/属性面板可单独隐藏封闭通廊罩壳。 */
   beltGalleryVisible: boolean;
+  /** 炉内矿焦料柱与风口鼓风燃烧冶炼运行态开关（默认开启，关闭即为干净空炉检修态）。 */
+  smeltingActive: boolean;
 }
 
 export interface ViewActions {
@@ -92,6 +94,8 @@ export interface ViewActions {
   showToast: (message: string) => void;
   setValidationOpen: (open: boolean) => void;
   toggleBeltGallery: () => void;
+  toggleSmelting: () => void;
+  setSmeltingActive: (active: boolean) => void;
 }
 
 export type FurnaceStore = ViewState & ViewActions;
@@ -157,6 +161,7 @@ export const useFurnaceStore = create<FurnaceStore>()((set, get) => ({
   toast: null,
   validationOpen: false,
   beltGalleryVisible: true,
+  smeltingActive: true,
 
   setViewMode: (mode) => {
     const { sectionMode, section } = get();
@@ -292,6 +297,8 @@ export const useFurnaceStore = create<FurnaceStore>()((set, get) => ({
   },
   setValidationOpen: (open) => set({ validationOpen: open }),
   toggleBeltGallery: () => set((s) => ({ beltGalleryVisible: !s.beltGalleryVisible })),
+  toggleSmelting: () => set((s) => ({ smeltingActive: !s.smeltingActive })),
+  setSmeltingActive: (active) => set({ smeltingActive: active }),
 }));
 
 let toastTimer: number | ReturnType<typeof setTimeout> | null = null;
@@ -318,6 +325,8 @@ export function isPickableAllowedInView(viewMode: ViewMode, id: string): boolean
       id.startsWith('layer.') ||
       id.startsWith('stave.') ||
       id.startsWith('bottom.') ||
+      id.startsWith('burden.') ||
+      id === 'furnace.burden' ||
       id === 'furnace.throat' ||
       id === 'furnace.deadIron' ||
       id === 'furnace.bottom' ||

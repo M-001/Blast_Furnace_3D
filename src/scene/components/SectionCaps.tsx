@@ -7,7 +7,8 @@ import {
   type LayerKey,
 } from '@/config/furnaceParams';
 import { FOUNDATION, HOT_BLAST, TOP_CHARGING } from '@/config/equipmentParams';
-import { getWallLayerProfiles, type ProfilePoint } from '@/geometry/furnaceProfile';
+import { getBurdenBandSpecs } from '@/geometry/furnaceBurden';
+import { getWallLayerProfiles, innerRadiusAt, type ProfilePoint } from '@/geometry/furnaceProfile';
 import { getMaterial } from '@/materials/pbrMaterials';
 import { useFurnaceStore } from '@/store/useFurnaceStore';
 import { getSectionWindow } from '../section';
@@ -171,8 +172,38 @@ function addBottomPlaneCaps(parts: CapPart[], axis: 'x' | 'z', c: number, yMax: 
       geometry: quads.geometry(),
     });
   }
-  // The dead-iron cylinder is open after a shader clip; add its exposed hot-metal plane.
-  if (visible()) {
+  // Outer welded bottom steel shell jacket (+4.6m -> +8.5m) planar section cap
+  if (visible('steel_shell')) {
+    const jacketQuads = new Quads();
+    const jProfileIn = [{ y: 4.6, r: 8.188 }, { y: 8.5, r: 8.03 }];
+    const jProfileOut = [{ y: 4.6, r: 8.275 }, { y: 8.5, r: 8.11 }];
+    const y0 = 4.6;
+    const y1 = Math.min(8.5, yMax);
+    if (y1 - y0 > 0.02) {
+      const steps = 4;
+      for (let i = 0; i < steps; i += 1) {
+        const ya = y0 + ((y1 - y0) * i) / steps;
+        const yb = y0 + ((y1 - y0) * (i + 1)) / steps;
+        const sA = annulusSides(c, radiusAt(jProfileIn, ya), radiusAt(jProfileOut, ya));
+        const sB = annulusSides(c, radiusAt(jProfileIn, yb), radiusAt(jProfileOut, yb));
+        if (sA.length === sB.length) {
+          for (let s = 0; s < sA.length; s += 1) {
+            const [inA, outA] = sA[s];
+            const [inB, outB] = sB[s];
+            const pts = axis === 'x'
+              ? [[c, ya, inA], [c, ya, outA], [c, yb, outB], [c, yb, inB]]
+              : [[inA, ya, c], [outA, ya, c], [outB, yb, c], [inB, yb, c]];
+            jacketQuads.positions.push(...pts[0], ...pts[1], ...pts[2], ...pts[0], ...pts[2], ...pts[3]);
+          }
+        }
+      }
+      if (jacketQuads.positions.length > 0) {
+        parts.push({ key: `bottom.jacket.${axis}`, materialKey: 'steel_shell', geometry: jacketQuads.geometry() });
+      }
+    }
+  }
+  // The dead-iron cylinder is open after a shader clip; add its exposed hot-metal plane only if explicitly enabled.
+  if (useFurnaceStore.getState().visibility['furnace.deadIron'] === true) {
     const r = 6.18;
     const sides = annulusSides(c, 0, r);
     if (sides.length > 0) {
@@ -181,6 +212,105 @@ function addBottomPlaneCaps(parts: CapPart[], axis: 'x' | 'z', c: number, yMax: 
       const quads = new Quads();
       quads.rect(axis, c, sides[0][0], sides[0][1], y0, y1);
       parts.push({ key: `deadIron.${axis}`, materialKey: 'hot_metal', geometry: quads.geometry() });
+    }
+  }
+}
+
+function interpBandAtS(samples: Array<{ s: number; y0: number; y1: number }>, s: number): [number, number] | null {
+  if (s < samples[0].s - 1e-4 || s > samples[samples.length - 1].s + 1e-4) return null;
+  const sc = Math.min(samples[samples.length - 1].s, Math.max(samples[0].s, s));
+  for (let i = 0; i < samples.length - 1; i += 1) {
+    const a = samples[i];
+    const b = samples[i + 1];
+    if (sc >= a.s - 1e-6 && sc <= b.s + 1e-6) {
+      const t = (sc - a.s) / (b.s - a.s || 1);
+      return [a.y0 + (b.y0 - a.y0) * t, a.y1 + (b.y1 - a.y1) * t];
+    }
+  }
+  return null;
+}
+
+/** Analytic V-shaped ore/coke/cohesive/dripping & hearth bath caps for X and Z planar cuts. */
+function addBurdenPlaneCaps(
+  parts: CapPart[],
+  axis: 'x' | 'z',
+  c: number,
+  yMax: number,
+  vis: Record<string, boolean>,
+): void {
+  const maxInner = 6.84;
+  if (Math.abs(c) >= maxInner) return;
+  const uSpan = Math.sqrt(maxInner * maxInner - c * c);
+  const cols = 36;
+  const byMat: Record<string, Quads> = {
+    iron_ore: new Quads(0.24),
+    coke_bed: new Quads(0.24),
+    cohesive_zone: new Quads(0.24),
+    dripping_coke: new Quads(0.24),
+  };
+
+  for (const band of getBurdenBandSpecs()) {
+    const nodeKey =
+      band.kind === 'ore' || band.kind === 'coke'
+        ? 'burden.lumpy'
+        : band.kind === 'cohesive'
+          ? 'burden.cohesive'
+          : 'burden.raceway';
+    if (vis[nodeKey] === false) continue;
+    const matKey =
+      band.kind === 'ore'
+        ? 'iron_ore'
+        : band.kind === 'coke'
+          ? 'coke_bed'
+          : band.kind === 'cohesive'
+            ? 'cohesive_zone'
+            : 'dripping_coke';
+    const q = byMat[matKey];
+    const yApprox = (band.samples[0].y0 + band.samples[band.samples.length - 1].y1) * 0.5;
+    const rWallApprox = Math.max(0.3, innerRadiusAt(Math.min(39.4, Math.max(8.55, yApprox))) - 0.055);
+
+    for (let i = 0; i < cols; i += 1) {
+      const uA = -uSpan + (2 * uSpan * i) / cols;
+      const uB = -uSpan + (2 * uSpan * (i + 1)) / cols;
+      const rA = Math.hypot(c, uA);
+      const rB = Math.hypot(c, uB);
+      const hitA = interpBandAtS(band.samples, rA / rWallApprox);
+      const hitB = interpBandAtS(band.samples, rB / rWallApprox);
+      if (!hitA || !hitB) continue;
+      const y0A = hitA[0], y1A = Math.min(yMax, hitA[1]);
+      const y0B = hitB[0], y1B = Math.min(yMax, hitB[1]);
+      if (y1A - y0A < 0.015 && y1B - y0B < 0.015) continue;
+      const rLimA = innerRadiusAt(Math.min(39.4, Math.max(8.55, (y0A + y1A) * 0.5))) - 0.055;
+      const rLimB = innerRadiusAt(Math.min(39.4, Math.max(8.55, (y0B + y1B) * 0.5))) - 0.055;
+      if (rA > rLimA + 0.02 || rB > rLimB + 0.02) continue;
+      const p = (u: number, y: number): [number, number, number] => (axis === 'x' ? [c, y, u] : [u, y, c]);
+      const p0 = p(uA, y0A), p1 = p(uB, y0B), p2 = p(uB, Math.max(y0B, y1B)), p3 = p(uA, Math.max(y0A, y1A));
+      q.positions.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3);
+    }
+  }
+
+  for (const [matKey, q] of Object.entries(byMat)) {
+    if (q.positions.length > 0) {
+      parts.push({ key: `burden.${matKey}.${axis}`, materialKey: matKey, geometry: q.geometry() });
+    }
+  }
+
+  if (vis['burden.bath'] !== false) {
+    const bathSides = annulusSides(c, 0, 6.145);
+    if (bathSides.length > 0) {
+      const [u0, u1] = bathSides[0];
+      const ironY1 = Math.min(ELEVATION.tapHole, yMax);
+      if (ironY1 - 8.53 > 0.02) {
+        const qIron = new Quads();
+        qIron.rect(axis, c, u0, u1, 8.53, ironY1);
+        parts.push({ key: `burden.ironBath.${axis}`, materialKey: 'hot_metal', geometry: qIron.geometry() });
+      }
+      const slagY1 = Math.min(11.18, yMax);
+      if (slagY1 - (ELEVATION.tapHole + 0.015) > 0.02) {
+        const qSlag = new Quads();
+        qSlag.rect(axis, c, u0, u1, ELEVATION.tapHole + 0.015, slagY1);
+        parts.push({ key: `burden.slagBath.${axis}`, materialKey: 'molten_slag', geometry: qSlag.geometry() });
+      }
     }
   }
 }
@@ -363,6 +493,7 @@ export function SectionCaps() {
   const section = useFurnaceStore((s) => s.section);
   const layerVisible = useFurnaceStore((s) => s.layerVisible);
   const visibility = useFurnaceStore((s) => s.visibility);
+  const smeltingActive = useFurnaceStore((s) => s.smeltingActive);
   const win = getSectionWindow(viewMode, sectionMode, section);
 
   const parts = useMemo<CapPart[]>(() => {
@@ -381,6 +512,9 @@ export function SectionCaps() {
       addWallPlaneCaps(out, axis, c, win.yMax, wallVisible);
       addBottomPlaneCaps(out, axis, c, win.yMax, (layer?: LayerKey) =>
         visibility['furnace.bottom'] !== false && (layer ? layerVisible[layer] !== false : true));
+      if (smeltingActive) {
+        addBurdenPlaneCaps(out, axis, c, win.yMax, visibility);
+      }
       addBustleCaps(out, axis, c);
       addFoundationCaps(out, axis, c, foundationVisible);
       addTopVesselCaps(out, axis, c, topVisible);

@@ -8,8 +8,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { OutlinePass } from 'three/addons/postprocessing/OutlinePass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FurnaceModel } from './FurnaceModel';
-import { getPickableObjects } from './pickRegistry';
+import { getPickableObjects, orbitDragState } from './pickRegistry';
 import { getSectionWindow } from './section';
+import { TREE_NODE_MAP, nodeLeaves } from '@/config/modelTree';
 import { setGlobalClippingPlanes, setTransparencyOverride } from '@/materials/pbrMaterials';
 import { useFurnaceStore, type CameraPresetId } from '@/store/useFurnaceStore';
 import { viewportBridge } from '@/utils/exportScene';
@@ -123,18 +124,73 @@ function TransparencyEffect() {
   return null;
 }
 
-/** Pickable outline post-process (yellow when selected, steel-blue on hover). */
+function resolveOutlineTargets(id: string | null, scene: THREE.Scene): THREE.Object3D[] {
+  if (!id) return [];
+  const isVisibleChain = (obj: THREE.Object3D) => {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
+  };
+  const out = new Set<THREE.Object3D>();
+  const addId = (leafId: string) => {
+    if (leafId === 'furnace.cooling') {
+      scene.traverse((o) => {
+        if ((o as THREE.InstancedMesh).isInstancedMesh && Array.isArray(o.userData?.instanceIds) && o.userData.instanceIds[0]?.startsWith('stave.') && isVisibleChain(o)) {
+          out.add(o);
+        }
+      });
+      return;
+    }
+    if (leafId === 'tuyere.all') {
+      scene.traverse((o) => {
+        if ((o as THREE.InstancedMesh).isInstancedMesh && Array.isArray(o.userData?.instanceIds) && o.userData.instanceIds[0]?.startsWith('tuyere.') && isVisibleChain(o)) {
+          out.add(o);
+        }
+      });
+      return;
+    }
+    for (const obj of getPickableObjects(leafId)) {
+      if (obj.parent && isVisibleChain(obj)) out.add(obj);
+    }
+  };
+  const direct = getPickableObjects(id).filter((o) => o.parent && isVisibleChain(o));
+  if (direct.length > 0) {
+    direct.forEach((o) => out.add(o));
+    return [...out];
+  }
+  const treeNode = TREE_NODE_MAP[id];
+  if (treeNode) {
+    for (const leaf of nodeLeaves(treeNode)) addId(leaf);
+  } else {
+    addId(id);
+  }
+  return [...out];
+}
+
+/** Pickable outline post-process (yellow when selected, steel-blue on hover) on a unified MSAA pipeline. */
 function Outline() {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const dpr = useThree((s) => s.viewport.dpr);
+  const quality = useFurnaceStore((s) => s.quality);
   const selectedId = useFurnaceStore((s) => s.selectedId);
   const hoveredId = useFurnaceStore((s) => s.hoveredId);
 
   const pipeline = useMemo(() => {
-    const composer = new EffectComposer(gl);
+    const maxSamples = gl.capabilities.maxSamples ?? 0;
+    const samples = quality === 'low' ? 0 : Math.min(maxSamples, quality === 'high' ? 4 : 2);
+    const pr = Math.min(2, gl.getPixelRatio() || 1);
+    const renderTarget = new THREE.WebGLRenderTarget(
+      Math.max(1, Math.floor(size.width * pr)),
+      Math.max(1, Math.floor(size.height * pr)),
+      { type: THREE.HalfFloatType, samples },
+    );
+    const composer = new EffectComposer(gl, renderTarget);
     const renderPass = new RenderPass(scene, camera);
     const outlinePass = new OutlinePass(new THREE.Vector2(1280, 800), scene, camera);
     const outputPass = new OutputPass();
@@ -148,7 +204,8 @@ function Outline() {
     composer.addPass(outlinePass);
     composer.addPass(outputPass);
     return { composer, renderPass, outlinePass, outputPass };
-  }, [gl, scene, camera]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gl, scene, camera, quality]);
 
   useEffect(() => {
     pipeline.composer.setPixelRatio(Math.min(2, dpr));
@@ -158,28 +215,19 @@ function Outline() {
 
   useFrame(() => {
     const id = selectedId ?? hoveredId;
-    const objects = getPickableObjects(id).filter((o) => {
-      let node: THREE.Object3D | null = o;
-      while (node) {
-        if (!node.visible) return false;
-        node = node.parent;
-      }
-      return true;
-    });
+    const objects = resolveOutlineTargets(id, scene);
     pipeline.outlinePass.selectedObjects = objects;
+    pipeline.outlinePass.enabled = objects.length > 0;
     const targetColor = selectedId ? '#ffd166' : '#a8d8ff';
     pipeline.outlinePass.visibleEdgeColor.set(targetColor);
-    // Skip the multi-pass composer entirely when nothing is highlighted. This keeps
-    // the idle panorama below the V2 draw-call budget while preserving OutlinePass
-    // for hover and selection states.
-    if (objects.length === 0) {
-      gl.render(scene, camera);
-      return;
-    }
+    // Always render through the same MSAA composer (with OutlinePass disabled when idle)
+    // so hover/unhover never switches framebuffers or causes MSAA/alpha jumps.
     pipeline.composer.render();
   }, 1);
 
   useEffect(() => () => {
+    pipeline.composer.renderTarget1.dispose();
+    pipeline.composer.renderTarget2.dispose();
     pipeline.composer.dispose();
   }, [pipeline]);
 
@@ -364,13 +412,27 @@ function SceneContent() {
     // when store state actually changes.
     gl.shadowMap.autoUpdate = false;
     gl.shadowMap.needsUpdate = true;
-    const unsubscribeShadow = useFurnaceStore.subscribe(() => {
-      gl.shadowMap.needsUpdate = true;
+    const unsubscribeShadow = useFurnaceStore.subscribe((next, prev) => {
+      if (
+        next.viewMode !== prev.viewMode ||
+        next.sectionMode !== prev.sectionMode ||
+        next.section !== prev.section ||
+        next.explodeRadial !== prev.explodeRadial ||
+        next.explodeVertical !== prev.explodeVertical ||
+        next.visibility !== prev.visibility ||
+        next.layerVisible !== prev.layerVisible ||
+        next.beltGalleryVisible !== prev.beltGalleryVisible ||
+        next.smeltingActive !== prev.smeltingActive ||
+        next.quality !== prev.quality
+      ) {
+        gl.shadowMap.needsUpdate = true;
+      }
     });
     gl.domElement.style.touchAction = 'none';
     const onPointerMissed = () => select(null);
     gl.domElement.addEventListener('pointermissed', onPointerMissed);
     return () => {
+      orbitDragState.dragging = false;
       unsubscribeShadow();
       gl.domElement.removeEventListener('pointermissed', onPointerMissed);
       gl.shadowMap.autoUpdate = true;
@@ -414,8 +476,12 @@ function SceneContent() {
         autoRotate={autoRotate}
         autoRotateSpeed={0.55}
         onStart={() => {
+          orbitDragState.dragging = true;
           // User input cancels any running preset tween.
           if (useFurnaceStore.getState().autoRotate) useFurnaceStore.setState({ autoRotate: false });
+        }}
+        onEnd={() => {
+          orbitDragState.dragging = false;
         }}
       />
       <CameraRig controlsRef={controlsRef} />

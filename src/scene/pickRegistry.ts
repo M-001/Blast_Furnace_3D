@@ -9,6 +9,9 @@ export interface PickableEntry {
 const registry = new Map<string, PickableEntry>();
 const reverse = new Map<THREE.Object3D, string>();
 
+/** Shared lightweight flag so OrbitControls drag suppresses pointer-hover churn without React re-renders. */
+export const orbitDragState = { dragging: false };
+
 function ensure(id: string, type: 'part' | 'alias'): PickableEntry {
   let entry = registry.get(id);
   if (!entry) {

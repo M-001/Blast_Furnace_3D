@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { createHollowRevolutionGeometry } from '../hollowRevolution';
+import { createHollowRevolutionGeometry, createSolidSectorGeometry } from '../hollowRevolution';
 
 const profile = (scale = 1) => ({
   inner: [
@@ -77,6 +77,22 @@ describe('封闭参数化回转体', () => {
         phiLength: 0,
       }),
     ).toThrow();
+  });
+
+  it('实心圆饼扇区剖切端面严格限制在 [yBottom, yTop] 且水密闭合（不下刺原点）', () => {
+    const geom = createSolidSectorGeometry({
+      radius: 7.86,
+      yBottom: 7.7,
+      yTop: 8.5,
+      phiStart: Math.PI,
+      phiLength: Math.PI,
+      radialSegments: 24,
+    });
+    geom.computeBoundingBox();
+    expect(geom.boundingBox!.min.y).toBeCloseTo(7.7, 4);
+    expect(geom.boundingBox!.max.y).toBeCloseTo(8.5, 4);
+    expect(openEdgeCount(geom)).toBe(0);
+    geom.dispose();
   });
 });
 

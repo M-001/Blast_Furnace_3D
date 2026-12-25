@@ -114,6 +114,37 @@ function nodeInfo(node: ModelTreeNode): ComponentInfo {
     metrics.push({ label: '总厚度', value: '4.50 m' }, { label: '分层', value: '4 层' }, { label: '标高', value: '+4.0 → +8.5 m' });
   } else if (id === 'furnace.deadIron') {
     metrics.push({ label: '死铁层高度', value: '2.00 m' }, { label: '体积', value: '241.53 m³' }, { label: '出铁口', value: '4 × 60/120/240/300°' });
+  } else if (id === 'furnace.burden') {
+    metrics.push(
+      { label: '冶炼分区', value: '五带完整剖面' },
+      { label: '料面标高', value: '+37.30 m' },
+      { label: '回旋区温度', value: '2100–2200 ℃' },
+      { label: '矿焦层数', value: '10 层 V 形交替' },
+    );
+  } else if (id === 'burden.lumpy') {
+    metrics.push(
+      { label: '标高区间', value: '+22.1 → +37.3 m' },
+      { label: '布料层理', value: '5 矿 + 5 焦 + 中心焦窗' },
+      { label: '温度区间', value: '200 → 1050 ℃' },
+    );
+  } else if (id === 'burden.cohesive') {
+    metrics.push(
+      { label: '标高区间', value: '+16.0 → +22.8 m' },
+      { label: '空间构型', value: '倒 V 形半熔融拱 + 焦窗' },
+      { label: '温度区间', value: '1100 → 1400 ℃' },
+    );
+  } else if (id === 'burden.raceway') {
+    metrics.push(
+      { label: '回旋区数量', value: '32 处（风口前端）' },
+      { label: '回旋深度', value: '≈ 1.62 m' },
+      { label: '理论燃烧温度', value: '≈ 2150 ℃' },
+    );
+  } else if (id === 'burden.bath') {
+    metrics.push(
+      { label: '铁水池标高', value: '+8.53 → +10.50 m' },
+      { label: '浮渣层标高', value: '+10.51 → +11.18 m' },
+      { label: '铁水温度', value: '1490–1520 ℃' },
+    );
   } else if (id === 'tuyere.all') {
     metrics.push({ label: '组数', value: '32 组' }, { label: '起始角', value: '5.625°' }, { label: '步距', value: '11.25°' });
   } else if (id === 'gas.risers') {
@@ -134,7 +165,7 @@ function nodeInfo(node: ModelTreeNode): ComponentInfo {
     metrics.push({ label: '供水温度', value: '≤ 35 ℃' }, { label: '回水温升', value: '≈ 8 ℃' });
   }
   if (id.startsWith('steel.platforms')) {
-    metrics.push({ label: '层数', value: `${PLATFORMS.length} 层` });
+    metrics.push({ label: '层数', value: `${PLATFORMS.length + 2} 层` });
   }
   const paletteSwatches: Array<{ label: string; color: string }> = [];
   return make(id, node.label, node.en ?? '', node.system, node.description ?? '', metrics, node.icon, node.focus, paletteSwatches);

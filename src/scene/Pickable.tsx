@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { Group, Object3D } from 'three';
 import { useFurnaceStore, isPickableAllowedInView, isPickableVisible } from '@/store/useFurnaceStore';
-import { registerFocusAlias, registerPickable, unregisterFocusAlias, unregisterPickable } from './pickRegistry';
+import { orbitDragState, registerFocusAlias, registerPickable, unregisterFocusAlias, unregisterPickable } from './pickRegistry';
 
 interface PickableProps {
   id: string;
@@ -52,11 +52,12 @@ export function Pickable({ id, hidden = false, position, rotation, scale, childr
         requestFocus(id);
       },
       onPointerOver(event: ThreeEvent<PointerEvent>) {
-        if (block) return;
+        if (block || orbitDragState.dragging) return;
         event.stopPropagation();
         hover(id);
       },
       onPointerOut(event: ThreeEvent<PointerEvent>) {
+        if (orbitDragState.dragging) return;
         event.stopPropagation();
         if (useFurnaceStore.getState().hoveredId === id) hover(null);
       },

@@ -307,15 +307,18 @@ export function createSolidSectorGeometry(options: {
     const c1 = Math.cos(a1) * radius, s1 = Math.sin(a1) * radius;
     const p0b = [c0, yBottom, s0], p0t = [c0, yTop, s0];
     const p1b = [c1, yBottom, s1], p1t = [c1, yTop, s1];
-    const o = [0, 0, 0];
     const b0 = [0, yBottom, 0], t0 = [0, yTop, 0];
-    tri(o, p0t, p0b); tri(o, t0, p0t);
-    tri(o, p1b, p1t); tri(o, b0, t0);
+    tri(b0, t0, p0t);
+    tri(b0, p0t, p0b);
+    tri(b0, p1b, p1t);
+    tri(b0, p1t, t0);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
   return geo;
 }
 

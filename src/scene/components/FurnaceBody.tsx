@@ -16,9 +16,10 @@ import { getMaterial } from '@/materials/pbrMaterials';
 import { useFurnaceStore } from '@/store/useFurnaceStore';
 import { merge, cylinder } from '../buildGeometry';
 import { Pickable, useFocusAlias } from '../Pickable';
-import { registerPickable, unregisterPickable } from '../pickRegistry';
+import { orbitDragState, registerPickable, unregisterPickable } from '../pickRegistry';
 import { angleInWindow, clipProfile, getSectionWindow } from '../section';
 import { SectionCaps } from './SectionCaps';
+import { FurnaceBurden } from './FurnaceBurden';
 import type { ThreeEvent } from '@react-three/fiber';
 
 const DEG = Math.PI / 180;
@@ -138,6 +139,8 @@ function WallLayer({ segment, layer, phiStart, phiLength, yMin, yMax, fullCircle
 
   const matKey = materialKey(segment, layer);
   const material = getMaterial(matKey);
+  const viewMode = useFurnaceStore((s) => s.viewMode);
+  const order = viewMode === 'layers' ? 10 + layerOrdinal(segment, layer) : 0;
 
   if (pieces.length === 0) return null;
   const id = `layer.${segment}.${layer}`;
@@ -149,6 +152,7 @@ function WallLayer({ segment, layer, phiStart, phiLength, yMin, yMax, fullCircle
           geometry={piece.geometry}
           material={material}
           position={piece.position}
+          renderOrder={order}
           castShadow
           receiveShadow
         />
@@ -387,10 +391,12 @@ function StaveField({ rows, geoByRow }: { rows: StaveRow[]; geoByRow: Map<StaveR
     select(id);
   };
   const handleHover = (event: ThreeEvent<PointerEvent>, id: string) => {
+    if (orbitDragState.dragging) return;
     event.stopPropagation();
     hover(id);
   };
   const handleOut = (event: ThreeEvent<PointerEvent>, id: string) => {
+    if (orbitDragState.dragging) return;
     event.stopPropagation();
     if (useFurnaceStore.getState().hoveredId === id) hover(null);
   };
@@ -477,19 +483,58 @@ function BottomAssembly({ win }: { win: ReturnType<typeof getSectionWindow> }) {
 
   const layers = useMemo(() => {
     const built: Array<{ id: string; geometry: THREE.BufferGeometry; matKey: string; layer: string; hidden: boolean }> = [];
+    const radialSegs = Math.max(10, Math.round((quality === 'high' ? 96 : quality === 'medium' ? 64 : 36) * (win.phiLength / (Math.PI * 2))));
     BOTTOM_LAYERS.forEach((layer, index) => {
       const y0 = Math.max(layer.yBottom, win.yMin);
       const y1 = Math.min(layer.yTop, win.yMax);
       const hidden = y1 - y0 < 0.02;
       if (hidden) return;
-      const geometry = createSolidSectorGeometry({
+      let geometry = createSolidSectorGeometry({
         radius: layer.radius,
         yBottom: y0,
         yTop: y1,
         phiStart: win.phiStart,
         phiLength: win.phiLength,
-        radialSegments: Math.max(10, Math.round((quality === 'high' ? 96 : quality === 'medium' ? 64 : 36) * (win.phiLength / (Math.PI * 2)))),
+        radialSegments: radialSegs,
       });
+      // 为炉底底板补齐 +4.6m→+8.5m 连续外包焊接钢壳筒裙与 24 道地脚锚固筋板，使炉底与炉缸钢壳严丝合缝过渡，告别裸砖外露。
+      if (layer.id === 'bottom_plate') {
+        const jacketParts: THREE.BufferGeometry[] = [geometry];
+        const jy0 = Math.max(4.595, win.yMin);
+        const jy1 = Math.min(8.51, win.yMax);
+        if (jy1 - jy0 > 0.04) {
+          const rInAt = (y: number) => 8.188 + ((8.03 - 8.188) * (y - 4.6)) / (8.5 - 4.6);
+          const rOutAt = (y: number) => 8.275 + ((8.11 - 8.275) * (y - 4.6)) / (8.5 - 4.6);
+          jacketParts.push(
+            createHollowRevolutionGeometry({
+              inner: [{ y: jy0, r: rInAt(jy0) }, { y: jy1, r: rInAt(jy1) }],
+              outer: [{ y: jy0, r: rOutAt(jy0) }, { y: jy1, r: rOutAt(jy1) }],
+              phiStart: win.phiStart,
+              phiLength: win.phiLength,
+              radialSegments: radialSegs,
+              uvScale: 0.045,
+            }),
+          );
+        }
+        // 环形地脚锚固加劲肋板与压紧螺母块（R=8.24..8.54m, Y=4.58..5.18m）
+        if (win.yMax > 5.2 && quality !== 'low') {
+          for (let k = 0; k < 24; k += 1) {
+            const deg = k * 15 + 7.5;
+            if (!angleInWindow(deg, win)) continue;
+            const rad = deg * DEG;
+            const gusset = new THREE.BoxGeometry(0.30, 0.56, 0.065);
+            gusset.rotateY(-rad);
+            gusset.translate(Math.cos(rad) * 8.39, 4.88, Math.sin(rad) * 8.39);
+            jacketParts.push(gusset);
+            const bolt = cylinder(0.055, 0.055, 0.24, Math.cos(rad) * 8.44, 4.68, Math.sin(rad) * 8.44, 6);
+            jacketParts.push(bolt);
+          }
+        }
+        if (jacketParts.length > 1) {
+          geometry = merge(jacketParts);
+          jacketParts.forEach((p) => p.dispose());
+        }
+      }
       // 炉底四层沿同一竖轴呈阶梯状拉开；不再向外径放大。
       geometry.translate(0, -ev * (1.8 + index * 1.15), 0);
       void er;
@@ -585,6 +630,7 @@ export function FurnaceBody() {
       <ThroatArmor />
       <StaveField rows={rows} geoByRow={geoByRow} />
       <BottomAssembly win={win} />
+      <FurnaceBurden />
       <SectionCaps />
       <CoolingPipeHints />
     </group>

@@ -29,7 +29,7 @@ const ROOF_POST_Z = [5.0, 15.6] as const;
 const COLUMN_XS = [-22.5, -18, -11.2, -6.5, 0, 6.5, 11.2, 18, 22.5];
 const COLUMN_ZS = [10.4, 14.8, 19.2, 23.2];
 const BEAM_H = 0.52;
-const BEAM_TOP_Y = SLAB_BOTTOM_Y;
+const BEAM_TOP_Y = SLAB_BOTTOM_Y - 0.008; // 钢梁顶面与混凝土底板留 8mm 物理退让，彻底消除 2300m² 板梁共面闪烁
 const BEAM_C_Y = BEAM_TOP_Y - BEAM_H / 2;
 const COLUMN_TOP_Y = BEAM_TOP_Y - BEAM_H;
 const COLUMN_HALF = 0.3;
@@ -300,8 +300,8 @@ interface PlatformSideParts {
 /** 斜钢梯（南半：+Z 方向自 z0 上升到平台顶面的附墙工业梯 + 顶部休息平台）。 */
 function addStairs(out: PlatformSideParts, xSign: number): void {
   const width = 1.55;
-  // 休息平台内边正好贴齐平台东/西边缘（x=±24），不留缝也不与钢格栅重叠闪面。
-  const stairX = xSign * (HALF_X + width / 2);
+  // 休息平台内边留 4mm 防共面退让缝，避免与平台边缘（x=±24）竖向共面闪面。
+  const stairX = xSign * (HALF_X + width / 2 + 0.004);
   const steps = 50;
   const rise = TOP_Y / steps;
   const tread = 0.264;
@@ -377,9 +377,11 @@ function buildSouthPlatform(): PlatformSideParts {
     for (const x of COLUMN_XS) {
       if (isReservedColumnPos(x, z)) continue;
       kept.push(x);
-      out.concrete.push(box(0.95, 0.22, 0.95, x, 0.11, z));
-      out.concrete.push(box(COLUMN_HALF * 2, COLUMN_TOP_Y - 0.2, COLUMN_HALF * 2, x, (COLUMN_TOP_Y + 0.2) / 2, z));
-      out.steel.push(box(0.94, 0.14, 0.94, x, COLUMN_TOP_Y - 0.07, z));
+      out.concrete.push(box(0.95, 0.22, 0.95, x, 0.113, z));
+      const colBottom = 0.223;
+      const colTop = COLUMN_TOP_Y - 0.144;
+      out.concrete.push(box(COLUMN_HALF * 2, colTop - colBottom, COLUMN_HALF * 2, x, (colTop + colBottom) / 2, z));
+      out.steel.push(box(0.94, 0.14, 0.94, x, COLUMN_TOP_Y - 0.074, z));
     }
     keptByRow.set(z, kept);
   }
@@ -390,30 +392,32 @@ function buildSouthPlatform(): PlatformSideParts {
   for (const sx of [-1, 1]) {
     for (const ax of [18, 22.5]) {
       const cx = sx * ax;
-      out.concrete.push(box(0.95, 0.22, 0.95, cx, 0.11, 4.9));
-      out.concrete.push(box(COLUMN_HALF * 2, COLUMN_TOP_Y - 0.2, COLUMN_HALF * 2, cx, (COLUMN_TOP_Y + 0.2) / 2, 4.9));
-      out.steel.push(box(0.94, 0.14, 0.94, cx, COLUMN_TOP_Y - 0.07, 4.9));
+      out.concrete.push(box(0.95, 0.22, 0.95, cx, 0.113, 4.9));
+      const colBottom = 0.223;
+      const colTop = COLUMN_TOP_Y - 0.144;
+      out.concrete.push(box(COLUMN_HALF * 2, colTop - colBottom, COLUMN_HALF * 2, cx, (colTop + colBottom) / 2, 4.9));
+      out.steel.push(box(0.94, 0.14, 0.94, cx, COLUMN_TOP_Y - 0.074, 4.9));
     }
     // 18~22.5 柱间交叉斜撑
     out.steel.push(rod([sx * 18, 0.75, 4.9], [sx * 22.5, COLUMN_TOP_Y - 0.4, 4.9], 0.06, 6));
     out.steel.push(rod([sx * 22.5, 0.75, 4.9], [sx * 18, COLUMN_TOP_Y - 0.4, 4.9], 0.06, 6));
   }
 
-  // ---- 底部钢梁格 ----
+  // ---- 底部钢梁格（腹板扣除翼缘厚度，纵横翼缘错开 4mm 消除交叉共面） ----
+  const webH = BEAM_H - 0.12;
   for (const z of COLUMN_ZS) {
-    // 工字梁：腹板 + 上下翼缘
-    out.steel.push(box(2 * HALF_X - 0.9, BEAM_H, 0.30, 0, BEAM_C_Y, z));
-    out.steel.push(box(2 * HALF_X - 0.9, 0.06, 0.48, 0, BEAM_TOP_Y - 0.03, z));
-    out.steel.push(box(2 * HALF_X - 0.9, 0.06, 0.48, 0, BEAM_TOP_Y - BEAM_H + 0.03, z));
+    out.steel.push(box(2 * HALF_X - 0.9, webH, 0.30, 0, BEAM_C_Y, z));
+    out.steel.push(box(2 * HALF_X - 0.9, 0.058, 0.48, 0, BEAM_TOP_Y - 0.029, z));
+    out.steel.push(box(2 * HALF_X - 0.9, 0.058, 0.48, 0, BEAM_TOP_Y - BEAM_H + 0.029, z));
   }
   for (const x of COLUMN_XS) {
     const zStart = Math.abs(x) < CLEAR_R ? Math.sqrt(CLEAR_R * CLEAR_R - x * x) + 0.5 : 0.35;
     const zEnd = OUTER_Z - 0.25;
     const len = zEnd - zStart;
     if (len < 0.4) continue;
-    out.steel.push(box(0.30, BEAM_H, len, x, BEAM_C_Y, (zStart + zEnd) / 2));
-    out.steel.push(box(0.48, 0.06, len, x, BEAM_TOP_Y - 0.03, (zStart + zEnd) / 2));
-    out.steel.push(box(0.48, 0.06, len, x, BEAM_TOP_Y - BEAM_H + 0.03, (zStart + zEnd) / 2));
+    out.steel.push(box(0.292, webH - 0.008, len, x, BEAM_C_Y, (zStart + zEnd) / 2));
+    out.steel.push(box(0.47, 0.054, len, x, BEAM_TOP_Y - 0.031, (zStart + zEnd) / 2));
+    out.steel.push(box(0.47, 0.054, len, x, BEAM_TOP_Y - BEAM_H + 0.031, (zStart + zEnd) / 2));
   }
   // 四周圈梁与内缘边梁
   out.steel.push(box(2 * HALF_X + 0.2, 0.56, 0.34, 0, BEAM_TOP_Y - 0.28, OUTER_Z - 0.2));
@@ -577,21 +581,21 @@ function addTroughSegment(
   const offCavity = offFloor + liningBaseH;
   const wallH = height - offFloor;
 
-  // 底部垫钢板（直接落在平台/斜梁上）
-  push(parts.steel, width + 0.16, pad, len + 0.08, 0, pad / 2, 0);
+  // 底部垫钢板（与平台顶面留 3mm 防共面退让）
+  push(parts.steel, width + 0.16, pad, len + 0.08, 0, pad / 2 + 0.003, 0);
   // 钢外壳底板
-  push(parts.steel, width, steelBaseH, len, 0, offFloor - steelBaseH / 2, 0);
-  // 耐火内衬底
-  push(parts.refractory, width - 2 * tS, liningBaseH, len - 0.01, 0, offFloor + liningBaseH / 2, 0);
+  push(parts.steel, width, steelBaseH, len, 0, offFloor - steelBaseH / 2 + 0.003, 0);
+  // 耐火内衬底（与钢底板和侧壁留 3mm 防共面间距）
+  push(parts.refractory, width - 2 * tS - 0.006, liningBaseH, len - 0.014, 0, offFloor + 0.006 + liningBaseH / 2, 0);
 
   for (const side of [-1, 1]) {
     // 钢外壳侧板
-    push(parts.steel, tS, wallH, len, side * (width / 2 - tS / 2), offFloor + wallH / 2, 0);
+    push(parts.steel, tS, wallH, len, side * (width / 2 - tS / 2), offFloor + 0.003 + wallH / 2, 0);
     // 槽沿压顶角钢
-    push(parts.steel, tS + 0.055, 0.045, len + 0.02, side * (width / 2 - tS / 2), offFloor + wallH + 0.02, 0);
+    push(parts.steel, tS + 0.055, 0.045, len + 0.02, side * (width / 2 - tS / 2), offFloor + 0.003 + wallH + 0.023, 0);
     // 耐火侧壁
-    const lh = Math.max(0.1, height - offCavity - 0.01);
-    push(parts.refractory, tL, lh, len - 0.04, side * (width / 2 - tS - tL / 2), offCavity + lh / 2, 0);
+    const lh = Math.max(0.1, height - offCavity - 0.014);
+    push(parts.refractory, tL - 0.004, lh, len - 0.04, side * (width / 2 - tS - tL / 2 - 0.002), offCavity + 0.006 + lh / 2, 0);
   }
 
   // 槽内铁水/熔渣液面
@@ -773,7 +777,7 @@ function addSkimmer(
   add(parts.hot, linFullW - 0.04, 0.05, 0.58, 0, floorTop + 0.025, rC + 0.50);
 }
 
-/** 出铁口小沟：出铁口下方的受铁口挡墙与入流铁水。 */
+/** 出铁口小沟与贴壳铁口门框：炉缸钢壳 R=8.10m 焊接钢框套 + 受铁口挡墙 + 入流铁水，消除壳沟断缝。 */
 function addReceivingLip(parts: TroughParts, thetaDeg: number): void {
   const rotY = Math.PI / 2 - thetaDeg * DEG;
   const add = (list: THREE.BufferGeometry[], w: number, h: number, d: number, x: number, y: number, r: number) => {
@@ -782,19 +786,25 @@ function addReceivingLip(parts: TroughParts, thetaDeg: number): void {
     g.rotateY(rotY);
     list.push(g);
   };
+  // 焊接在炉缸钢壳开口外表面的钢制出铁口框套（R=8.06..8.44m, 中心 Y=10.50m）
+  add(parts.steel, 1.88, 0.14, 0.40, 0, 11.02, 8.24); // 上横框梁
+  add(parts.steel, 1.88, 0.14, 0.40, 0, 9.98, 8.24);  // 下横框梁
   for (const s of [-1, 1]) {
-    add(parts.steel, 0.09, 0.86, 0.98, s * 1.14, TOP_Y + 0.43, 9.0);
-    add(parts.refractory, 0.26, 0.82, 0.92, s * 0.955, TOP_Y + 0.41, 9.0);
-    // 顶部钢压条
-    add(parts.steel, 0.30, 0.05, 0.94, s * 0.955, TOP_Y + 0.845, 9.0);
+    add(parts.steel, 0.15, 1.18, 0.40, s * 0.87, 10.50, 8.24); // 左右立框柱
+    add(parts.steel, 0.24, 1.24, 0.07, s * 0.87, 10.50, 8.43); // 前部螺栓法兰边
   }
-  // 受铁口底板（直接坐于平台）
-  add(parts.steel, 2.36, 0.09, 1.02, 0, TOP_Y + 0.045, 9.0);
-  add(parts.refractory, 1.72, 0.10, 0.92, 0, TOP_Y + 0.14, 9.0);
+  // 受铁口挡墙从炉壳框套 R=8.38m 无缝延伸至主铁沟起点 R=9.48m
+  for (const s of [-1, 1]) {
+    add(parts.steel, 0.09, 0.86, 1.16, s * 1.14, TOP_Y + 0.433, 8.92);
+    add(parts.refractory, 0.25, 0.82, 1.10, s * 0.955, TOP_Y + 0.415, 8.92);
+    add(parts.steel, 0.30, 0.05, 1.12, s * 0.955, TOP_Y + 0.85, 8.92);
+  }
+  add(parts.steel, 2.36, 0.09, 1.20, 0, TOP_Y + 0.048, 8.92);
+  add(parts.refractory, 1.70, 0.10, 1.08, 0, TOP_Y + 0.146, 8.92);
   // 出铁口到沟内的铁水射流
   const a = thetaDeg * DEG;
-  const p0: V3 = [Math.cos(a) * 8.34, 10.47, Math.sin(a) * 8.34];
-  const p1: V3 = [Math.cos(a) * 8.98, 10.42, Math.sin(a) * 8.98];
+  const p0: V3 = [Math.cos(a) * 8.32, 10.48, Math.sin(a) * 8.32];
+  const p1: V3 = [Math.cos(a) * 9.02, 10.41, Math.sin(a) * 9.02];
   parts.hot.push(rod(p0, p1, 0.15, 10));
 }
 
